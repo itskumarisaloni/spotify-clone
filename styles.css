@@ -256,6 +256,12 @@ body {
     background-color: #2a2a2a;
 }
 
+/* The song that is playing now (set by highlightCurrentSong in script.js) */
+.song-item.active {
+    border-color: #1db954;
+    background-color: #1a2a1f;
+}
+
 .song-left {
     display: flex;
     align-items: center;

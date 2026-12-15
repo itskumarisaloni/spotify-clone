@@ -1,226 +1,184 @@
+// Music player logic. Data (playlists, songs) comes from data.js.
 
-console.log('Lets write the javascript');
-let currentSong = new Audio();
-let songs;
-let currFolder;
-async function getSongs(folder) {
-    currFolder = folder;
-    let a = await fetch(`/${folder}/`);
-    let response = await a.text();
-    // console.log(response);
+const currentSong = new Audio();
+let songs = [];        // file names of the playlist that is open now
+let currentIndex = 0;  // which song in "songs" is playing
 
-    let div = document.createElement("div");
-    div.innerHTML = response;
+const playBtn = document.getElementById("play");
+const previousBtn = document.getElementById("previous");
+const nextBtn = document.getElementById("next");
+const volumeInput = document.querySelector(".range input");
+const volumeIcon = document.querySelector(".volume > img");
 
-    let as = div.getElementsByTagName("a");
-    let songs = [];
-
-    for (let index = 0; index < as.length; index++) {
-        const element = as[index];
-        if (element.href.endsWith(".mp3")) {
-            songs.push({
-                name: decodeURIComponent(element.href.split("/").pop()),
-                url: element.href
-            });
-        }
-    }
-
-    console.log('Songs: ', songs);
-
-    return songs;
-}
-
+// 125 seconds -> "02:05"
 function secondsToMinutesSeconds(seconds) {
-    // song load hone se pehle duration "NaN" hota hai
-    if (isNaN(seconds)) {
-        return "00:00";
-    }
-
-    let minutes = Math.floor(seconds / 60);   // 125 / 60 = 2.08  -> 2
-    let secs = Math.floor(seconds % 60);      // 125 % 60 = 5
-
-    // 5 ko "05" banana
-    if (minutes < 10) {
-        minutes = "0" + minutes;
-    }
-    if (secs < 10) {
-        secs = "0" + secs;
-    }
-
-    return minutes + ":" + secs;              // "02:05"
+    if (isNaN(seconds) || seconds < 0) return "00:00"; // duration is NaN before the song loads
+    const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+    const secs = String(Math.floor(seconds % 60)).padStart(2, "0");
+    return `${minutes}:${secs}`;
 }
 
-const playMusic = (track, pause = false) => {
-    currentSong.src = `/${currFolder}/` + track
-    if (!pause) {
-        currentSong.play()
-        play.src = "img/pause.svg"
-    }
-    document.querySelector(".songinfo").innerHTML = decodeURI(track)
-    document.querySelector(".songtime").innerHTML = "00:00/00:00"
+// "Love-Song-Baby.mp3" -> "Love Song Baby"
+function prettyName(fileName) {
+    return fileName.replace(".mp3", "").replace(/[-_]/g, " ");
 }
 
-async function displayAlbums() {
-    console.log("displaying albums")
-    let a = await fetch(`/covers/`)
-    let response = await a.text();
-    let div = document.createElement("div")
-    div.innerHTML = response;
-    let anchors = div.getElementsByTagName("a")
-    let cardContainer = document.querySelector(".cardContainer")
-    let array = Array.from(anchors)
-    for (let index = 0; index < array.length; index++) {
-        const e = array[index];
-        if (e.href.includes("/covers/") && !e.href.includes(".htaccess")) {
-            let folder = e.href.split("/").slice(-1)[0]
-            // Get the metadata of the folder
-            let a = await fetch(`/covers/${folder}/info.json`)
-            let response = await a.json();
-            cardContainer.innerHTML = cardContainer.innerHTML + ` <div data-folder="${folder}" class="card">
+// Relative path (no leading "/") so it also works on GitHub Pages under /repo-name/
+function songUrl(fileName) {
+    return `${SONG_FOLDER}/${encodeURIComponent(fileName)}`;
+}
+
+function setPlayIcon(isPlaying) {
+    playBtn.src = isPlaying ? "img/pause.svg" : "img/play.svg";
+}
+
+function highlightCurrentSong() {
+    document.querySelectorAll(".songlist li").forEach((li, i) => {
+        li.classList.toggle("active", i === currentIndex);
+    });
+}
+
+function playMusic(index, pause = false) {
+    if (!songs.length) return;
+    currentIndex = index;
+    currentSong.src = songUrl(songs[index]);
+    document.querySelector(".songinfo").textContent = prettyName(songs[index]);
+    document.querySelector(".songtime").textContent = "00:00 / 00:00";
+    if (pause) {
+        setPlayIcon(false);
+    } else {
+        currentSong.play().then(() => setPlayIcon(true)).catch(err => {
+            console.error("Could not play the song:", err);
+            setPlayIcon(false);
+        });
+    }
+    highlightCurrentSong();
+}
+
+// Fill "Your Library" with the songs of the open playlist
+function renderSongList() {
+    const songUl = document.querySelector(".songlist ul");
+    songUl.innerHTML = "";
+    songs.forEach((song, index) => {
+        const li = document.createElement("li");
+        li.className = "song-item";
+        li.innerHTML = `
+            <div class="song-left">
+                <img src="img/music.svg" alt="">
+                <div class="info">
+                    <div class="songname"></div>
+                    <div class="artist">Song ${index + 1}</div>
+                </div>
+            </div>
+            <div class="playnow"><img src="img/play.svg" alt="Play"></div>`;
+        li.querySelector(".songname").textContent = prettyName(song); // textContent = safe, no HTML injection
+        li.addEventListener("click", () => playMusic(index));
+        songUl.appendChild(li);
+    });
+}
+
+function openPlaylist(playlist, autoPlay = true) {
+    songs = playlist.songs;
+    renderSongList();
+    playMusic(0, !autoPlay);
+}
+
+// Draw one card per playlist
+function displayAlbums() {
+    const cardContainer = document.querySelector(".cardContainer");
+    playlists.forEach(playlist => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
             <div class="play">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                    xmlns="http://www.w3.org/2000/svg">
-                    <path d="M5 20V4L19 12L5 20Z" stroke="#141B34" fill="#000" stroke-width="1.5"
-                        stroke-linejoin="round" />
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M5 20V4L19 12L5 20Z" stroke="#141B34" fill="#000" stroke-width="1.5" stroke-linejoin="round" />
                 </svg>
             </div>
-
-            <img src="/covers/${folder}/cover.jpg" alt="">
-            <h2>${response.title}</h2>
-            <p>${response.description}</p>
-        </div>`
-        }
-    }
-
-    // Load the playlist whenever card is clicked
-    Array.from(document.getElementsByClassName("card")).forEach(e => {
-        e.addEventListener("click", async item => {
-            console.log("Fetching Songs")
-            // abhi har album ka alag songs folder nahi hai, isliye sab songs "songs" folder se aate hain
-            songs = await getSongs("Songs")
-            playMusic(songs[0].name)
-
-        })
-    })
+            <img src="covers/${encodeURIComponent(playlist.folder)}/cover.jpg" alt="${playlist.title} cover">
+            <h2></h2>
+            <p></p>`;
+        card.querySelector("h2").textContent = playlist.title;
+        card.querySelector("p").textContent = playlist.description;
+        card.addEventListener("click", () => openPlaylist(playlist));
+        cardContainer.appendChild(card);
+    });
 }
 
-async function main() {
-
-    songs = await getSongs("Songs");
-    playMusic(songs[0].name, true)
-    console.log(songs);
-
-    await displayAlbums()
-
-    let songul = document.querySelector(".songlist ul");
-    if (!songul) return;
-
-    for (const song of songs) {
-        songul.innerHTML += `
-            <li class="song-item">
-                <div class="song-left">
-                    <img src="img/music.svg" alt="">
-                    <div class="info">
-                        <div class="songname">${song.name.replace(".mp3", "")}</div>
-                        <div class="artist">Saloni</div>
-                    </div>
-                </div>
-
-                <div class="playnow">
-                    <img src="img/play.svg" alt="">
-                </div>
-            </li>`;
-    }
-
-    Array.from(document.querySelector(".songlist").getElementsByTagName("li")).forEach(e => {
-        e.addEventListener("click", element => {
-            console.log(e.querySelector(".songname").innerHTML)
-            playMusic(e.querySelector(".songname").innerHTML.trim() + ".mp3")
-        })
-    })
+function main() {
+    displayAlbums();
+    openPlaylist(playlists[0], false); // load the first playlist, but don't auto-play (browsers block it)
+    currentSong.volume = volumeInput.value / 100;
 }
 
-play.addEventListener("click", () => {
+// ---------- Controls ----------
+
+playBtn.addEventListener("click", () => {
     if (currentSong.paused) {
-        currentSong.play()
-        play.src = "img/pause.svg"
+        currentSong.play().then(() => setPlayIcon(true));
+    } else {
+        currentSong.pause();
+        setPlayIcon(false);
     }
-    else {
-        currentSong.pause()
-        play.src = "img/play.svg"
+});
+
+previousBtn.addEventListener("click", () => {
+    if (currentIndex > 0) playMusic(currentIndex - 1);
+});
+
+nextBtn.addEventListener("click", () => {
+    if (currentIndex < songs.length - 1) playMusic(currentIndex + 1);
+});
+
+// When a song finishes, play the next one
+currentSong.addEventListener("ended", () => {
+    if (currentIndex < songs.length - 1) {
+        playMusic(currentIndex + 1);
+    } else {
+        setPlayIcon(false);
     }
-})
+});
 
 currentSong.addEventListener("timeupdate", () => {
-    console.log(currentSong.currentTime, currentSong.duration);
-    document.querySelector(".songtime").innerHTML = `${secondsToMinutesSeconds(currentSong.currentTime)} / ${secondsToMinutesSeconds(currentSong.duration)}`
-    document.querySelector(".circle").style.left = (currentSong.currentTime / currentSong.duration) * 100 + "%"
-})
+    document.querySelector(".songtime").textContent =
+        `${secondsToMinutesSeconds(currentSong.currentTime)} / ${secondsToMinutesSeconds(currentSong.duration)}`;
+    if (currentSong.duration) {
+        document.querySelector(".circle").style.left = (currentSong.currentTime / currentSong.duration) * 100 + "%";
+    }
+});
 
+// Click on the seekbar to jump. currentTarget = the seekbar itself, even if the circle was clicked.
 document.querySelector(".seekbar").addEventListener("click", e => {
-    let percent = (e.offsetX / e.target.getBoundingClientRect().width) * 100;
+    const bar = e.currentTarget.getBoundingClientRect();
+    const percent = ((e.clientX - bar.left) / bar.width) * 100;
     document.querySelector(".circle").style.left = percent + "%";
-    currentSong.currentTime = ((currentSong.duration) * percent) / 100
-})
+    if (currentSong.duration) currentSong.currentTime = (currentSong.duration * percent) / 100;
+});
 
+// Mobile menu
 document.querySelector(".hamburger").addEventListener("click", () => {
-    document.querySelector(".left").style.left = "0 "
-})
-
-
+    document.querySelector(".left").style.left = "0";
+});
 document.querySelector(".close").addEventListener("click", () => {
-    document.querySelector(".left").style.left = "-120%"
-})
+    document.querySelector(".left").style.left = "-120%";
+});
 
-previous.addEventListener("click", () => {
-    console.log('Current Songs: ', currentSong);
+// "input" fires while dragging; "change" only fires when you let go
+volumeInput.addEventListener("input", e => {
+    currentSong.volume = e.target.value / 100;
+    volumeIcon.src = currentSong.volume > 0 ? "img/volume.svg" : "img/mute.svg";
+});
 
-    currentSong.pause()
-    console.log("previous song")
-    console.log(currentSong)
-    let index = songs.map(song => song.name).indexOf(currentSong.src.split("/").slice(-1)[0])
-    if ((index - 1) >= 0) {
-        playMusic(songs[index - 1].name)
-    }
-
-})
-
-next.addEventListener("click", () => {
-    currentSong.pause()
-    console.log("Next song")
-    let index = songs.map(song => song.name).indexOf(currentSong.src.split("/").slice(-1)[0])
-    if ((index + 1) < songs.length) {
-        playMusic(songs[index + 1].name)
-    }
-    console.log(songs)
-})
-
-document.querySelector(".range").getElementsByTagName("input")[0].addEventListener("change", (e) => {
-    console.log("setting volume to ", e.target, e.target.value, "/100")
-    currentSong.volume = parseInt(e.target.value) / 100
+volumeIcon.addEventListener("click", () => {
     if (currentSong.volume > 0) {
-        document.querySelector(".volume>img").src = document.querySelector(".volume>img").src.replace("mute.svg", "volume.svg")
-    }
-})
-// Add event listener to mute the track
-document.querySelector(".volume>img").addEventListener("click", e => {
-    if (e.target.src.includes("volume.svg")) {
-        e.target.src = e.target.src.replace("volume.svg", "mute.svg")
         currentSong.volume = 0;
-        document.querySelector(".range").getElementsByTagName("input")[0].value = 0;
+        volumeInput.value = 0;
+        volumeIcon.src = "img/mute.svg";
+    } else {
+        currentSong.volume = 0.5;
+        volumeInput.value = 50;
+        volumeIcon.src = "img/volume.svg";
     }
-    else {
-        e.target.src = e.target.src.replace("mute.svg", "volume.svg")
-        currentSong.volume = .10;
-        document.querySelector(".range").getElementsByTagName("input")[0].value = 10;
-    }
-
-})
-
-
-currentSong.addEventListener("loadeddata", () => {
-    console.log(currentSong.duration, currentSong.currentSrc, currentSong.currentTime);
-})
-
+});
 
 main();
